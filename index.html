@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>EtérnaSkin Shop</title>
+  <style>
+    body { font-family: Arial, sans-serif; background:#ffe6f0; margin:0; padding:0; }
+    header { background:#d63384; color:white; padding:15px; text-align:center; }
+    h1 { margin:0; }
+    nav { background:#f8d7e5; padding:10px; text-align:center; }
+    nav button { background:#d63384; color:white; border:none; padding:8px 16px; margin:5px; border-radius:6px; cursor:pointer; }
+    nav button:hover { background:#a32363; }
+    .container { padding:20px; }
+    .product-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:20px; }
+    .product-card { background:white; border-radius:10px; padding:15px; box-shadow:0 2px 6px rgba(0,0,0,0.1); text-align:center; }
+    .product-card img { width:100%; height:180px; object-fit:cover; border-radius:8px; }
+    .product-card h3 { margin:10px 0 5px; color:#d63384; }
+    .product-card p { font-size:14px; color:#444; }
+    .product-card button { margin-top:8px; background:#d63384; color:white; padding:6px 12px; border:none; border-radius:6px; cursor:pointer; }
+    .product-card button:hover { background:#a32363; }
+    .panel { background:white; padding:15px; margin:20px auto; border-radius:12px; max-width:600px; box-shadow:0 2px 6px rgba(0,0,0,0.1); }
+    input, textarea { width:100%; padding:8px; margin:6px 0; border-radius:6px; border:1px solid #ccc; }
+    #loginOverlay { position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.45);z-index:9999; }
+    #loginBox { background:white;padding:24px;border-radius:10px;width:360px;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,0.2); }
+    #cartPanel { background:white; padding:15px; margin:20px auto; border-radius:12px; max-width:600px; display:none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>✨ EtérnaSkin Shop ✨</h1>
+  </header>
+  <nav>
+    <button onclick="showShop()">Shop</button>
+    <button onclick="showCart()">Cart (<span id='cartCount'>0</span>)</button>
+    <button onclick="showAdminLogin()">Admin</button>
+  </nav>
+
+  <div class="container">
+    <!-- Shop -->
+    <div id="shopSection">
+      <h2>🛍️ Our Products</h2>
+      <div class="product-grid" id="productGrid"></div>
+    </div>
+
+    <!-- Cart -->
+    <div id="cartPanel">
+      <h2>🛒 Your Cart</h2>
+      <ul id="cartList"></ul>
+      <h3>Total: $<span id="cartTotal">0</span></h3>
+      <div class="panel">
+        <h3>Checkout (Cash on Delivery)</h3>
+        <input id="custName" placeholder="Your Name">
+        <input id="custPhone" placeholder="Phone Number">
+        <textarea id="custAddress" placeholder="Delivery Address"></textarea>
+        <button onclick="placeOrder()">Place Order</button>
+      </div>
+    </div>
+
+    <!-- Admin Overlay -->
+    <div id="loginOverlay" style="display:none;">
+      <div id="loginBox">
+        <h2>Admin Login</h2>
+        <input id="adminUser" placeholder="Username">
+        <input id="adminPass" type="password" placeholder="Password">
+        <button onclick="adminLogin()">Log In</button>
+        <p id="loginMsg"></p>
+      </div>
+    </div>
+
+    <!-- Admin Panel -->
+    <div id="adminPanel" style="display:none;">
+      <div class="panel">
+        <h2>➕ Add Product</h2>
+        <input id="prodName" placeholder="Product Name">
+        <textarea id="prodDesc" placeholder="Product Description"></textarea>
+        <input id="prodPrice" type="number" placeholder="Price">
+        <input id="prodImage" type="file" accept="image/*">
+        <button onclick="addProduct()">Add Product</button>
+      </div>
+      <div class="panel">
+        <h2>📦 Orders</h2>
+        <ul id="orderList"></ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/12.3.0/firebase-app.js";
+    import { getFirestore, collection, addDoc, getDocs, serverTimestamp } 
+      from "https://www.gstatic.com/firebasejs/12.3.0/firebase-firestore.js";
+    import { getStorage, ref, uploadBytes, getDownloadURL } 
+      from "https://www.gstatic.com/firebasejs/12.3.0/firebase-storage.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAjQeTwVj9MORTmXeJh0WJ1xcX5vwTDUzA",
+      authDomain: "eternaskincustomerwebsite.firebaseapp.com",
+      projectId: "eternaskincustomerwebsite",
+      storageBucket: "eternaskincustomerwebsite.appspot.com",
+      messagingSenderId: "348632687730",
+      appId: "1:348632687730:web:cc728acda7c1c522530eeb",
+      measurementId: "G-GWZMTFD0ZT"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const storage = getStorage(app);
+
+    // ===== Shop =====
+    let cart = [];
+
+    async function loadProducts() {
+      const querySnapshot = await getDocs(collection(db, "products"));
+      const grid = document.getElementById("productGrid");
+      grid.innerHTML = "";
+      querySnapshot.forEach(doc => {
+        const p = doc.data();
+        grid.innerHTML += `
+          <div class="product-card">
+            <img src="${p.image}" alt="${p.name}">
+            <h3>${p.name}</h3>
+            <p>${p.desc}</p>
+            <p><b>$${p.price}</b></p>
+            <button onclick="addToCart('${doc.id}','${p.name}',${p.price})">Add to Cart</button>
+          </div>`;
+      });
+    }
+    loadProducts();
+
+    function addToCart(id, name, price) {
+      cart.push({id,name,price});
+      document.getElementById("cartCount").innerText = cart.length;
+    }
+
+    function showCart() {
+      document.getElementById("shopSection").style.display="none";
+      document.getElementById("cartPanel").style.display="block";
+      document.getElementById("adminPanel").style.display="none";
+      renderCart();
+    }
+
+    function renderCart() {
+      const list = document.getElementById("cartList");
+      let total=0;
+      list.innerHTML="";
+      cart.forEach(c=>{
+        list.innerHTML += `<li>${c.name} - $${c.price}</li>`;
+        total+=c.price;
+      });
+      document.getElementById("cartTotal").innerText = total;
+    }
+
+    async function placeOrder() {
+      const name=document.getElementById("custName").value;
+      const phone=document.getElementById("custPhone").value;
+      const address=document.getElementById("custAddress").value;
+      if(!name||!phone||!address||cart.length===0){alert("Fill all fields & add products");return;}
+      await addDoc(collection(db,"orders"),{
+        name,phone,address,items:cart,timestamp:serverTimestamp()
+      });
+      alert("Order placed! We will contact you soon.");
+      cart=[];document.getElementById("cartCount").innerText=0;showShop();
+    }
+
+    // ===== Admin =====
+    const DEMO_USER="admin";
+    const DEMO_PASS="1234";
+
+    function showAdminLogin(){
+      document.getElementById("loginOverlay").style.display="flex";
+    }
+    window.showAdminLogin=showAdminLogin;
+
+    function adminLogin(){
+      const u=document.getElementById("adminUser").value;
+      const p=document.getElementById("adminPass").value;
+      if(u===DEMO_USER && p===DEMO_PASS){
+        document.getElementById("loginOverlay").style.display="none";
+        document.getElementById("adminPanel").style.display="block";
+        document.getElementById("shopSection").style.display="none";
+        loadOrders();
+      }else{
+        document.getElementById("loginMsg").innerText="Wrong credentials";
+      }
+    }
+    window.adminLogin=adminLogin;
+
+    async function addProduct(){
+      const name=document.getElementById("prodName").value;
+      const desc=document.getElementById("prodDesc").value;
+      const price=document.getElementById("prodPrice").value;
+      const file=document.getElementById("prodImage").files[0];
+      if(!name||!desc||!price||!file){alert("Fill all fields");return;}
+      const storageRef=ref(storage,"products/"+file.name);
+      await uploadBytes(storageRef,file);
+      const image=await getDownloadURL(storageRef);
+      await addDoc(collection(db,"products"),{name,desc,price,image});
+      alert("Product added!");
+      loadProducts();
+    }
+    window.addProduct=addProduct;
+
+    async function loadOrders(){
+      const querySnapshot=await getDocs(collection(db,"orders"));
+      const list=document.getElementById("orderList");
+      list.innerHTML="";
+      querySnapshot.forEach(doc=>{
+        const o=doc.data();
+        list.innerHTML+=`<li><b>${o.name}</b> - ${o.phone}<br>Items:${o.items.map(i=>i.name).join(", ")}<hr></li>`;
+      });
+    }
+
+    function showShop(){
+      document.getElementById("shopSection").style.display="block";
+      document.getElementById("cartPanel").style.display="none";
+      document.getElementById("adminPanel").style.display="none";
+    }
+    window.showShop=showShop;
+
+  </script>
+</body>
+</html>
